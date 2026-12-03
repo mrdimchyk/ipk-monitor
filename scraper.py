@@ -18,7 +18,6 @@ import requests
 from bs4 import BeautifulSoup
 import urllib3
 
-BASE_URL = "https://peredplata.vobu.ua/"
 PRIMARY_URL = "https://ipk.vobu.ua/"
 MIRROR_HOST = "peredplata.vobu.ua"
 DATE_RE = re.compile(r"\b(\d{2}\.\d{2}\.\d{4})\b")
@@ -283,7 +282,7 @@ class Scraper:
         # overlap_days is retained solely for compatibility with older CLI callers.
         found = []
         for page in range(1, max_pages + 1):
-            url = BASE_URL if page == 1 else f"{BASE_URL}?page={page}"
+            url = PRIMARY_URL if page == 1 else f"{PRIMARY_URL}?page={page}"
             print(f"[LIST] {url}", file=sys.stderr)
             response = self.get(url)
             records = self.parse_listing(response.text, response.url)
