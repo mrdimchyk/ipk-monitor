@@ -86,6 +86,43 @@ class IPKReliabilityTests(unittest.TestCase):
         self.assertEqual(found[0].ipk_date, "2026-09-01")
         self.assertEqual(len(scraper.pending_records()), 1)
 
+    def test_primary_host_paginates_without_resetting_delivery_or_recap(self):
+        scraper = Scraper(":memory:", delay=0)
+        self.addCleanup(scraper.db.close)
+        old = self.make_rec()
+        scraper.save(old)
+        scraper.mark_emailed([old])
+        scraper.mark_descriptive_recap([old])
+        scraper.finish_descriptive_recap()
+
+        def listing(source_id, number):
+            return f"""<table><tr><td>01.09.2026</td>
+            <td><a href="/view/{source_id}-{number}-IPK">{number}/ІПК/99-00-21-03-02 ІПК</a></td>
+            <td>ДПС України</td><td>ПДВ</td></tr></table>"""
+
+        root = "https://ipk.vobu.ua/"
+        def fetch(url):
+            pages = {
+                root: listing("60001", "1234") + listing("61001", "1234"),
+                root + "?page=2": listing("60002", "1235"),
+                root + "view/60002-1235-IPK": "<main><h1>Consultation</h1><p>Body</p></main>",
+            }
+            return SimpleNamespace(text=pages[url], url=url)
+
+        scraper.get = Mock(side_effect=fetch)
+        found = scraper.collect(max_pages=2)
+        self.assertEqual([r.number for r in found], [self.make_rec("1235").number])
+        self.assertIn("Body", found[0].content)
+        self.assertEqual([r.url for r in scraper.pending_records()], [found[0].url])
+        self.assertEqual([call.args[0] for call in scraper.get.call_args_list],
+                         [root, root + "?page=2", root + "view/60002-1235-IPK"])
+        self.assertTrue(scraper.recap_completed())
+        self.assertEqual(scraper.db.execute(
+            "SELECT source_url FROM descriptive_recap_sent"
+        ).fetchall(), [(old.url,)])
+        self.assertEqual(scraper.collect(max_pages=2), [])
+        self.assertEqual([r.url for r in scraper.pending_records()], [found[0].url])
+
     def test_empty_first_listing_is_error_not_no_updates(self):
         scraper = Scraper(":memory:")
         scraper.get = lambda url: SimpleNamespace(text="<html></html>", url=url)
